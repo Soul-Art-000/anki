@@ -34,6 +34,8 @@ class Config:
     external_login_socket: str = ""
     external_login_prefix: str = ""
     external_login_name: str = ""
+    # Lets anyone who can reach the server open a student's account by picking a name.
+    student_picker: bool = False
     max_upload_mb: int = 250
     max_media_mb: int = 20
     session_days: int = 14
@@ -54,6 +56,7 @@ class Config:
         config.external_login_socket = env("ANKI_MU_EXTERNAL_LOGIN_SOCKET", "")
         config.external_login_prefix = env("ANKI_MU_EXTERNAL_LOGIN_PREFIX", "")
         config.external_login_name = env("ANKI_MU_EXTERNAL_LOGIN_NAME", "")
+        config.student_picker = env("ANKI_MU_STUDENT_PICKER", "0") == "1"
         config.app_name = env("ANKI_MU_APP_NAME", config.app_name)
         config.source_url = env("ANKI_MU_SOURCE_URL", config.source_url)
         return config

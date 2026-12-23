@@ -173,6 +173,9 @@ def test_everything_requires_login(app: Flask) -> None:
         "/_app/<path:name>",
         "/_anki/<any(js, css, imgs):folder>/<path:name>",
         "/static/<path:name>",
+        # these are off unless students sign in by name
+        "/api/students",
+        "/api/student-login",
         # these check a signed link instead
         "/card/<token>/",
         "/card/<token>/<path:name>",

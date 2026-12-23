@@ -3,7 +3,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html */
 
 /* The screens of teachers: handing out decks, and seeing who studied how much. */
 
-import { api, formDialog, h, input, isCurrent, run, show, toast } from "./app.js";
+import { api, formDialog, h, input, isCurrent, run, show, studentPicker, toast } from "./app.js";
 
 const PERIODS = [["1", "Bugün"], ["7", "Son 7 gün"], ["30", "Son 30 gün"], ["0", "Tümü"]];
 const DAY = 86400000;
@@ -209,7 +209,7 @@ function studentDialog(student, packages) {
         "dialog",
         { "aria-label": student.name },
         h("h2", {}, student.name),
-        h("p", {}, `Kullanıcı adı: ${student.username}`),
+        !studentPicker() && h("p", {}, `Kullanıcı adı: ${student.username}`),
         dayChart(student.history, "Son 14 günde çalıştığı kartlar"),
         h("h3", {}, "Sınıf desteleri"),
         packages.length === 0
@@ -240,7 +240,7 @@ function studentDialog(student, packages) {
         h(
             "div",
             { class: "row" },
-            h("button", { onclick: () => resetDialog(student) }, "Parola sıfırla"),
+            !studentPicker() && h("button", { onclick: () => resetDialog(student) }, "Parola sıfırla"),
             h("button", { onclick: () => dialog.close() }, "Kapat"),
         ),
     );
@@ -380,7 +380,7 @@ export async function classScreen(id, classId) {
                 class: "primary",
                 onclick: () => packageDialog(classes, [Number(classId)], reload),
             }, "Deste dağıt"),
-            waiting > 0 && h("button", { onclick: () => loginCards(classId, waiting) }, "Giriş kartları"),
+            waiting > 0 && !studentPicker() && h("button", { onclick: () => loginCards(classId, waiting) }, "Giriş kartları"),
         ),
         students.length === 0
             ? h("p", {}, "Bu sınıfta talebe yok.")

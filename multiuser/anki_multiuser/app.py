@@ -42,7 +42,14 @@ from anki.scheduler.v3 import CardAnswer, QueuedCards
 from anki.scheduler.v3 import Scheduler as V3Scheduler
 from anki.utils import strip_html_media, to_json_bytes
 
-from .accounts import AccountError, Accounts, LoginLimiter, SchoolClass, User
+from .accounts import (
+    AccountError,
+    Accounts,
+    LoginLimiter,
+    SchoolClass,
+    User,
+    short_names,
+)
 from .cards import render_answer, render_question
 from .classroom import Classroom, StudentSummary, hardest_notes
 from .collections import CollectionPool
@@ -368,6 +375,7 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("Cache-Control", "no-store")
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
         response.headers.setdefault(
             "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
         )
@@ -403,12 +411,19 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         logger.exception("unhandled error in %s", request.path)
         return _error("Beklenmeyen bir hata oluştu.", 500)
 
+    def must_change_password(user: User) -> bool:
+        return (
+            user.must_change_password
+            and not is_external(user)
+            and not (config.student_picker and user.role == "student")
+        )
+
     def login_required(view: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(view)
         def wrapped(*args: Any, **kwargs: Any) -> Any:
             if g.user is None:
                 raise ApiError("Oturum açmanız gerekiyor.", 401, "login_required")
-            if g.user.must_change_password and not is_external(g.user):
+            if must_change_password(g.user):
                 raise ApiError(
                     "Önce parolanızı değiştirin.", 403, "password_change_required"
                 )
@@ -442,6 +457,15 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
 
         return wrapped
 
+    def is_picked(user: User | None) -> bool:
+        "Whether the account can be opened without a password."
+        return bool(config.student_picker and user and user.role == "student")
+
+    def refuse_picked() -> None:
+        # someone else may have picked the name, so nothing may be lost by it
+        if is_picked(g.user):
+            raise ApiError("Bu işlemi öğretmeninizden isteyin.", 403)
+
     # Session
     ######################################################################
 
@@ -456,13 +480,19 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
             "has_password": user.has_password,
             "external_login": is_external(user),
             "active": user.active,
-            "must_change_password": user.must_change_password and not is_external(user),
+            "must_change_password": must_change_password(user),
             "created_at": user.created_at,
         }
 
     def session_json(user: User | None) -> Response:
+        data = user_json(user) if user else None
+        if data and user and is_picked(user):
+            # the full name isn't for whoever happens to pick the account
+            [data["full_name"]] = short_names([user.full_name])
+            data["username"] = ""
         return jsonify(
-            user=user_json(user) if user else None,
+            user=data,
+            student_picker=config.student_picker,
             app_name=config.app_name,
             external_login_name=external.name if external else None,
             source_url=config.source_url,
@@ -518,6 +548,39 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         limiter.record_success(username, address)
         return start_session(user)
 
+    @app.get("/api/students")
+    def pickable_students() -> Response:
+        if not config.student_picker:
+            abort(404)
+        classes = []
+        for school_class in accounts.classes():
+            students = accounts.students(school_class.id)
+            names = short_names([student.full_name for student in students])
+            classes.append(
+                {
+                    "name": school_class.name,
+                    "students": [
+                        {"id": student.id, "name": name}
+                        for student, name in zip(students, names)
+                    ],
+                }
+            )
+        return jsonify(classes=classes)
+
+    @app.post("/api/student-login")
+    def student_login() -> Response:
+        if not config.student_picker:
+            abort(404)
+        user = accounts.get_user(_int(_body(), "id"))
+        if (
+            user is None
+            or user.role != "student"
+            or not user.active
+            or not accounts.classes(user.id)
+        ):
+            raise ApiError("Bu hesapla girilemiyor. Öğretmeninize sorun.", 403)
+        return start_session(user)
+
     @app.post("/api/logout")
     def logout() -> Response:
         if token := request.cookies.get(SESSION_COOKIE):
@@ -533,6 +596,7 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
             raise ApiError("Oturum açmanız gerekiyor.", 401, "login_required")
         if external and is_external(g.user):
             raise ApiError(f"Parolanızı {external.name} üzerinden değiştirin.")
+        refuse_picked()
         data = _body()
         current, new = _str(data, "current"), _str(data, "new")
         address = request.remote_addr or ""
@@ -773,6 +837,7 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         with pool.use(g.user.id) as col:
             did = _require_deck(col, deck_id)
             if "name" in data:
+                refuse_picked()
                 name = _str(data, "name").strip()
                 if not name:
                     raise ApiError("Deste adı boş olamaz.")
@@ -786,6 +851,7 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
     @app.delete("/api/decks/<int:deck_id>")
     @login_required
     def delete_deck(deck_id: int) -> Response:
+        refuse_picked()
         with pool.use(g.user.id) as col:
             out = col.decks.remove([_require_deck(col, deck_id)])
         return jsonify(removed_cards=out.count)
@@ -925,6 +991,7 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
     @app.delete("/api/notes/<int:note_id>")
     @login_required
     def delete_note(note_id: int) -> Response:
+        refuse_picked()
         with pool.use(g.user.id) as col:
             return jsonify(removed=col.remove_notes([NoteId(note_id)]).count)
 
@@ -1138,6 +1205,8 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
     @app.post("/_anki/<name>")
     @login_required
     def backend_call(name: str) -> Response:
+        if name == "updateDeckConfigs":
+            refuse_picked()
         data = request.get_data()
         output = b""
         if method := CONCURRENT_CALLS.get(name):

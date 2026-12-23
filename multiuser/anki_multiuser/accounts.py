@@ -143,6 +143,30 @@ def sort_people(users: list[User]) -> list[User]:
     return sorted(users, key=lambda user: _turkish_key(user.full_name))
 
 
+def short_names(full_names: list[str]) -> list[str]:
+    """Ayşe Gül Çınar -> Ayşe Gül Ç.
+
+    Names that would look the same get as many more letters as they need."""
+    split = [name.rsplit(None, 1) for name in full_names]
+
+    def shorten(index: int, letters: int) -> str:
+        if len(split[index]) < 2:
+            return full_names[index]
+        first, last = split[index]
+        return (
+            f"{first} {last}" if letters >= len(last) else f"{first} {last[:letters]}."
+        )
+
+    letters = [1] * len(full_names)
+    longest = max(map(len, full_names), default=0)
+    for _ in range(longest):
+        names = [shorten(i, n) for i, n in enumerate(letters)]
+        if len(set(names)) == len(names):
+            break
+        letters = [n + (names.count(names[i]) > 1) for i, n in enumerate(letters)]
+    return [shorten(i, n) for i, n in enumerate(letters)]
+
+
 def username_from_name(full_name: str) -> str:
     "Ayşe Gül Çınar -> ayse.cinar"
     text = full_name.translate(

@@ -53,6 +53,7 @@ yeniden çalıştırılabilir: adlar ve sınıflar güncellenir, dosyadan çıka
 | `ANKI_MU_HOST`, `ANKI_MU_PORT` | `127.0.0.1`, `8090` | Dinlenecek adres |
 | `ANKI_MU_SECURE_COOKIES` | `0` | HTTPS arkasında `1` yapın |
 | `ANKI_MU_TRUSTED_PROXY` | | Ters vekilin IP adresi, örneğin `127.0.0.1` |
+| `ANKI_MU_STUDENT_PICKER` | `0` | `1` ise talebeler parolasız, adını seçerek girer. Adresi bilen herkes bir talebenin hesabını açabilir, bu yüzden bu hesaplarda silme ve ayar değiştirme kapanır |
 | `ANKI_MU_MAX_UPLOAD_MB` | `250` | En büyük dosya |
 | `ANKI_MU_APP_NAME` | | Görünen ad |
 | `ANKI_MU_SOURCE_URL` | | Alttaki kaynak kodu bağlantısı |

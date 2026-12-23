@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,12 @@ import pytest
 from anki_multiuser.accounts import (
     AccountError,
     Accounts,
+    short_names,
     sort_people,
     username_from_name,
 )
+from anki_multiuser.app import create_app
+from anki_multiuser.config import Config
 from anki_multiuser.people import import_people
 from flask import Flask
 from flask.testing import FlaskClient
@@ -361,3 +365,100 @@ def test_people_are_sorted_in_turkish(tmp_path: Path) -> None:
         "İrem",
         "Zeki",
     ]
+
+
+# Signing in by picking a name
+##########################################################################
+
+
+@pytest.fixture
+def picker(tmp_path: Path) -> Iterator[tuple[Flask, dict[str, int]]]:
+    app = create_app(Config(data_dir=tmp_path / "secmeli", student_picker=True))
+    accounts: Accounts = app.extensions["anki_accounts"]
+    accounts.create_user("mudur", PASSWORD, role="admin")
+    five = accounts.create_class("5. Sınıf")
+    ids = {}
+    for username, name, role in (
+        ("ali.yilmaz", "Ali Yılmaz", "student"),
+        ("ogretmen", "Salih Usta", "teacher"),
+        ("kapali", "Kapalı Hesap", "student"),
+    ):
+        user = accounts.create_user(username, None, role=role, full_name=name)
+        accounts.set_classes(user.id, [five.id])
+        ids[username] = user.id
+    accounts.update_user(ids["kapali"], active=False)
+    ids["sinifsiz"] = accounts.create_user("sinifsiz", None).id
+    yield app, ids
+    app.extensions["anki_collections"].shutdown()
+
+
+def pick(client: FlaskClient, user_id: int) -> int:
+    return client.post("/api/student-login", json={"id": user_id}).status_code
+
+
+def test_student_signs_in_by_name(picker: tuple[Flask, dict[str, int]]) -> None:
+    app, ids = picker
+    client = app.test_client()
+    response = client.get("/api/students")
+    assert response.json["classes"] == [
+        {
+            "name": "5. Sınıf",
+            "students": [{"id": ids["ali.yilmaz"], "name": "Ali Y."}],
+        }
+    ]
+
+    assert pick(client, ids["ali.yilmaz"]) == 200
+
+    assert client.get("/api/decks").status_code == 200
+    session = client.get("/api/session")
+    assert session.json["user"]["full_name"] == "Ali Y."
+    assert "lmaz" not in session.get_data(as_text=True), "the surname must not leak"
+
+
+def test_only_active_students_can_be_picked(
+    picker: tuple[Flask, dict[str, int]],
+) -> None:
+    app, ids = picker
+    for name in ("ogretmen", "kapali", "sinifsiz"):
+        client = app.test_client()
+        assert pick(client, ids[name]) == 403
+        assert client.get("/api/decks").status_code == 401
+    assert pick(app.test_client(), 999) == 403
+
+
+def test_picked_account_cannot_lose_anything(
+    picker: tuple[Flask, dict[str, int]],
+) -> None:
+    app, ids = picker
+    client = app.test_client()
+    pick(client, ids["ali.yilmaz"])
+    refused = [
+        client.delete("/api/decks/1", json={}),
+        client.patch("/api/decks/1", json={"name": "x"}),
+        client.delete("/api/notes/1", json={}),
+        client.post(
+            "/_anki/updateDeckConfigs",
+            data=b"",
+            headers={"Content-Type": "application/binary"},
+        ),
+        client.post("/api/password", json={"current": "", "new": "yeni-parola"}),
+    ]
+    assert [r.status_code for r in refused] == [403] * 5
+
+
+def test_names_are_not_listed_unless_enabled(
+    app: Flask, school: dict[str, int]
+) -> None:
+    client = app.test_client()
+    assert client.get("/api/students").status_code == 404
+    assert pick(client, school["ali"]) == 404
+
+
+def test_short_names_stay_different() -> None:
+    assert short_names(["Ali Yılmaz", "Ali Yıldız", "Işıl Naz Koç", "Emir"]) == [
+        "Ali Yılm.",
+        "Ali Yıld.",
+        "Işıl Naz K.",
+        "Emir",
+    ]
+    assert short_names([]) == []

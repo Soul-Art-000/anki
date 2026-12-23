@@ -11,6 +11,10 @@ let cleanup = null;
 // incremented on navigation, so that late responses don't draw over a newer screen
 let screenId = 0;
 
+export function studentPicker() {
+    return session.student_picker;
+}
+
 /** False once the user has moved on to another screen. */
 export function isCurrent(id) {
     return id === screenId;
@@ -173,7 +177,24 @@ async function loadSession() {
     session = await api("GET", "session");
 }
 
-function loginScreen() {
+function signedIn() {
+    const home = session.user.is_staff ? "#/classes" : "#/";
+    if ((location.hash || "#/") === home) {
+        route();
+    } else {
+        location.hash = home;
+    }
+}
+
+function fan() {
+    return h(
+        "div",
+        { class: "fan", "aria-hidden": "true" },
+        [1, 0, 2].map((i) => h("span", { class: `c${i}` }, pip(i))),
+    );
+}
+
+function passwordLogin() {
     show("Giriş");
     main.replaceChildren(
         h(
@@ -184,25 +205,93 @@ function loginScreen() {
                     run(event, async () => {
                         const data = new FormData(event.target);
                         session = await api("POST", "login", Object.fromEntries(data));
-                        const home = session.user.is_staff ? "#/classes" : "#/";
-                        if ((location.hash || "#/") === home) {
-                            route();
-                        } else {
-                            location.hash = home;
-                        }
+                        signedIn();
                     }),
             },
-            h("div", { class: "fan", "aria-hidden": "true" }, [1, 0, 2].map((i) => h("span", { class: `c${i}` }, pip(i)))),
-            h("h1", {}, session.app_name),
+            fan(),
+            h("h1", {}, session.student_picker ? "Öğretmen girişi" : session.app_name),
             input("username", "Kullanıcı adı", { autocomplete: "username", autocapitalize: "none" }),
             input("password", "Parola", { type: "password", autocomplete: "current-password" }),
             errorLine(),
-            h("button", { class: "primary" }, "Giriş yap"),
+            h(
+                "div",
+                { class: "row" },
+                h("button", { class: "primary" }, "Giriş yap"),
+                session.student_picker
+                    && h("button", { type: "button", onclick: () => loginScreen(screenId) }, "Talebe girişi"),
+            ),
             session.external_login_name
                 && h("p", {}, `Öğretmenler ${session.external_login_name} kullanıcı adı ve parolasıyla girer.`),
             h("p", { class: "muted" }, "Hesabınız yoksa yöneticinizden isteyin."),
         ),
     );
+}
+
+async function loginScreen(id) {
+    if (!session.student_picker) {
+        passwordLogin();
+        return;
+    }
+    const { classes } = await api("GET", "students");
+    if (id !== screenId) {
+        return;
+    }
+    const teacher = () => h("div", { class: "row" }, h("button", { onclick: passwordLogin }, "Öğretmen girişi"));
+
+    function pickClass() {
+        show(
+            "Hangi sınıftasın?",
+            h(
+                "ul",
+                { class: "decks" },
+                classes.map((c, index) =>
+                    c.students.length > 0
+                    && h(
+                        "li",
+                        {},
+                        h(
+                            "button",
+                            { class: `deck short pick c${index % PIPS.length}`, onclick: () => pickName(c, index) },
+                            pip(index),
+                            h("strong", {}, c.name),
+                            pip(index),
+                        ),
+                    )
+                ),
+            ),
+            teacher(),
+        );
+        main.className = "wide";
+    }
+
+    function pickName(c, index) {
+        show(
+            "Adını seç",
+            h(
+                "ul",
+                { class: "names" },
+                c.students.map((student) =>
+                    h(
+                        "li",
+                        {},
+                        h("button", {
+                            class: `c${index % PIPS.length}`,
+                            onclick: (event) =>
+                                run(event, async () => {
+                                    session = await api("POST", "student-login", { id: student.id });
+                                    signedIn();
+                                }),
+                        }, student.name),
+                    )
+                ),
+            ),
+            h("div", { class: "row" }, h("button", { onclick: pickClass }, "Sınıfı değiştir")),
+        );
+        main.className = "wide";
+        main.focus();
+    }
+
+    pickClass();
 }
 
 function passwordForm(onDone) {
@@ -238,6 +327,10 @@ function passwordForm(onDone) {
 }
 
 function accountScreen() {
+    if (isPicked()) {
+        show("Hesabım", h("p", {}, `${session.user.full_name} olarak çalışıyorsun. Sen değilsen çıkış yap.`));
+        return;
+    }
     show(
         "Hesabım",
         h("p", {}, "Kullanıcı adınız: ", h("strong", {}, session.user.username)),
@@ -323,6 +416,8 @@ async function usersScreen(id) {
             user.classes.map((c) => classNames.get(c)).join(", "),
             user.external_login
                 ? `${session.external_login_name} parolasıyla girer`
+                : session.student_picker && user.role === "student"
+                ? "adını seçerek girer"
                 : !user.has_password && "parolası yok",
         ].filter(Boolean);
         return h(
@@ -348,7 +443,7 @@ async function usersScreen(id) {
                     }),
             }, "Düzenle"),
             !self && [
-                !user.external_login && h("button", {
+                !user.external_login && !(session.student_picker && user.role === "student") && h("button", {
                     onclick: () =>
                         formDialog(
                             `${user.full_name}: parola ${user.has_password ? "sıfırla" : "ver"}`,
@@ -414,6 +509,11 @@ async function usersScreen(id) {
     );
 }
 
+/** The account was opened without a password, so nothing can be deleted from it. */
+function isPicked() {
+    return session.student_picker && session.user.role === "student";
+}
+
 /** Students only study the cards that they are given. The server enforces this. */
 function canAdd() {
     return session.user.is_staff;
@@ -454,8 +554,8 @@ async function decksScreen(id) {
                 {},
                 canAdd() && !deck.filtered && h("a", { href: `#/add/${deck.id}` }, "Kart ekle"),
                 h("a", { href: `#/browse/${encodeURIComponent(`did:${deck.id}`)}` }, "Kartları gör"),
-                !deck.filtered && h("a", { href: `#/options/${deck.id}` }, "Çalışma ayarları"),
-                h("button", {
+                !isPicked() && !deck.filtered && h("a", { href: `#/options/${deck.id}` }, "Çalışma ayarları"),
+                !isPicked() && h("button", {
                     onclick: () =>
                         formDialog(
                             "Desteyi yeniden adlandır",
@@ -473,7 +573,7 @@ async function decksScreen(id) {
                     { href: `/api/decks/${deck.id}/export?scheduling=1`, download: true },
                     "Çalışma geçmişiyle aktar",
                 ),
-                h("button", {
+                !isPicked() && h("button", {
                     class: "danger",
                     onclick: () =>
                         formDialog(
@@ -1052,7 +1152,7 @@ async function browseScreen(id, query = "") {
                     ),
                 }, card.suspended ? "Askıdan al" : "Askıya al"),
                 h("button", { onclick: () => (location.hash = `#/info/${card.id}`) }, "Bilgi"),
-                h("button", {
+                !isPicked() && h("button", {
                     class: "danger",
                     onclick: () =>
                         formDialog(
@@ -1284,7 +1384,11 @@ async function route() {
     const { user } = session;
     drawFrame(name);
     if (!user) {
-        loginScreen();
+        try {
+            await loginScreen(id);
+        } catch (error) {
+            show("Giriş açılamadı", h("p", {}, error.message));
+        }
         return;
     }
     if (user.must_change_password) {
