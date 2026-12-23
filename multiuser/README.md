@@ -57,6 +57,13 @@ yeniden çalıştırılabilir: adlar ve sınıflar güncellenir, dosyadan çıka
 | `ANKI_MU_APP_NAME` | | Görünen ad |
 | `ANKI_MU_SOURCE_URL` | | Alttaki kaynak kodu bağlantısı |
 
+### Başka sistemin parolasıyla giriş
+
+Dışarıdan alınan hesaplar, geldikleri sistemin parolasıyla girebilir. `ANKI_MU_EXTERNAL_LOGIN_SOCKET`
+bir Unix soketini, `ANKI_MU_EXTERNAL_LOGIN_PREFIX` hangi hesapları kapsadığını (`okul:ogretmen:`),
+`ANKI_MU_EXTERNAL_LOGIN_NAME` ekranda görünecek adı belirler. Soketi dinleyen yardımcıyı siz
+yazarsınız, biçimi `anki_multiuser/external_login.py` içindedir. Parola burada saklanmaz.
+
 ## İşletirken
 
 - Tek süreç çalıştırın. Anki koleksiyonları aynı anda tek süreç açabilir.

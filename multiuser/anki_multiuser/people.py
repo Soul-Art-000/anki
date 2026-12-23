@@ -69,6 +69,9 @@ def import_people(accounts: Accounts, data: dict[str, Any]) -> ImportResult:
             result.created += 1
         else:
             accounts.set_full_name(user.id, name)
+            username = person.get("username")
+            if username and username != user.username:
+                accounts.set_username(user.id, username)
             result.updated += 1
         class_ids = []
         for class_name in person["classes"]:

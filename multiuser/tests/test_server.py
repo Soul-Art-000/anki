@@ -4,6 +4,10 @@
 from __future__ import annotations
 
 import io
+import json
+import shutil
+import socketserver
+import tempfile
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -422,3 +426,120 @@ def test_idle_collections_are_closed_and_reopened(app: Flask) -> None:
     pool.close_idle()
     assert pool.peek(2) is None
     assert ali.get("/api/cards").json["total"] == 1
+
+
+# Passwords of another system
+##########################################################################
+
+
+@pytest.fixture
+def external_app(tmp_path: Path) -> Iterator[tuple[Flask, dict[str, str]]]:
+    "The other system knows the passwords in the returned dict."
+    passwords = {"7": "okul-parolasi"}
+    # the path of a socket can't be as long as tmp_path
+    folder = tempfile.mkdtemp(dir="/tmp")
+
+    class Helper(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            data = json.loads(self.rfile.readline())
+            ok = passwords.get(data["id"]) == data["password"]
+            self.wfile.write(b"1\n" if ok else b"0\n")
+
+    server = socketserver.ThreadingUnixStreamServer(f"{folder}/s", Helper)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    app = create_app(
+        Config(
+            data_dir=tmp_path,
+            external_login_socket=f"{folder}/s",
+            external_login_prefix="okul:ogretmen:",
+            external_login_name="Okul",
+        )
+    )
+    accounts = app.extensions["anki_accounts"]
+    accounts.create_user("mudur", PASSWORD, role="admin")
+    accounts.create_user("salih", None, role="teacher", external_id="okul:ogretmen:7")
+    accounts.create_user("ali", None, external_id="okul:talebe:7")
+    yield app, passwords
+    server.shutdown()
+    server.server_close()
+    app.extensions["anki_collections"].shutdown()
+    shutil.rmtree(folder)
+
+
+def login_status(app: Flask, username: str, password: str, address: str = "") -> int:
+    return (
+        app.test_client()
+        .post(
+            "/api/login",
+            json={"username": username, "password": password},
+            environ_base={"REMOTE_ADDR": address or "127.0.0.1"},
+        )
+        .status_code
+    )
+
+
+def test_teacher_signs_in_with_the_password_of_the_other_system(
+    external_app: tuple[Flask, dict[str, str]],
+) -> None:
+    app, passwords = external_app
+    teacher = sign_in(app, "Salih", "okul-parolasi")
+    assert teacher.get("/api/classes").status_code == 200
+    assert login_status(app, "salih", "yanlis-parola") == 401
+
+    passwords["7"] = "degisen-parola"
+    assert login_status(app, "salih", "okul-parolasi") == 401
+    assert login_status(app, "salih", "degisen-parola") == 200
+
+
+def test_other_accounts_keep_their_own_password(
+    external_app: tuple[Flask, dict[str, str]],
+) -> None:
+    app, _ = external_app
+    assert login_status(app, "mudur", PASSWORD) == 200
+    # the same number, but not a teacher
+    assert login_status(app, "ali", "okul-parolasi") == 401
+
+
+def test_external_password_cannot_be_replaced_here(
+    external_app: tuple[Flask, dict[str, str]],
+) -> None:
+    app, _ = external_app
+    admin, teacher = sign_in(app, "mudur"), sign_in(app, "salih", "okul-parolasi")
+    user_id = teacher.get("/api/session").json["user"]["id"]
+    body = {"password": "baska-parola"}
+    assert admin.post(f"/api/users/{user_id}/password", json=body).status_code == 400
+    change = {"current": "okul-parolasi", "new": "baska-parola"}
+    assert teacher.post("/api/password", json=change).status_code == 400
+    assert login_status(app, "salih", "baska-parola") == 401
+
+
+def test_closed_account_stays_closed(
+    external_app: tuple[Flask, dict[str, str]],
+) -> None:
+    app, _ = external_app
+    accounts = app.extensions["anki_accounts"]
+    accounts.update_user(accounts.user_by_name("salih").id, active=False)
+    assert login_status(app, "salih", "okul-parolasi") == 401
+
+
+def test_guessing_external_passwords_is_limited_across_addresses(
+    external_app: tuple[Flask, dict[str, str]],
+) -> None:
+    app, _ = external_app
+    for number in range(LoginLimiter.MAX_PER_EXTERNAL_ACCOUNT):
+        assert login_status(app, "salih", "yanlis", f"192.0.2.{number}") == 401
+    assert login_status(app, "salih", "okul-parolasi", "192.0.2.99") == 429
+    assert login_status(app, "mudur", PASSWORD, "192.0.2.99") == 200
+
+
+def test_unreachable_helper_is_not_a_wrong_password(tmp_path: Path) -> None:
+    app = create_app(
+        Config(
+            data_dir=tmp_path,
+            external_login_socket="/tmp/yok/s",
+            external_login_prefix="okul:",
+            external_login_name="Okul",
+        )
+    )
+    app.extensions["anki_accounts"].create_user("salih", None, external_id="okul:7")
+    assert login_status(app, "salih", "okul-parolasi") == 503

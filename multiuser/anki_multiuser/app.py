@@ -47,6 +47,7 @@ from .cards import render_answer, render_question
 from .classroom import Classroom, StudentSummary, hardest_notes
 from .collections import CollectionPool
 from .config import Config
+from .external_login import ExternalLogin, ExternalLoginError
 
 logger = logging.getLogger(__name__)
 
@@ -321,6 +322,19 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
     pool = CollectionPool(config.data_dir / "users", config.idle_close_secs)
     classroom = Classroom(accounts, pool, config.data_dir / "packages")
     limiter = LoginLimiter()
+    external = (
+        ExternalLogin(
+            config.external_login_socket,
+            config.external_login_prefix,
+            config.external_login_name,
+        )
+        if config.external_login_socket and config.external_login_prefix
+        else None
+    )
+
+    def is_external(user: User | None) -> bool:
+        return bool(external and user and external.handles(user.external_id))
+
     signer = URLSafeTimedSerializer(config.secret_key(), salt="card-frame")
     app.extensions["anki_accounts"] = accounts
     app.extensions["anki_collections"] = pool
@@ -394,7 +408,7 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         def wrapped(*args: Any, **kwargs: Any) -> Any:
             if g.user is None:
                 raise ApiError("Oturum açmanız gerekiyor.", 401, "login_required")
-            if g.user.must_change_password:
+            if g.user.must_change_password and not is_external(g.user):
                 raise ApiError(
                     "Önce parolanızı değiştirin.", 403, "password_change_required"
                 )
@@ -440,8 +454,9 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
             "is_admin": user.is_admin,
             "is_staff": user.is_staff,
             "has_password": user.has_password,
+            "external_login": is_external(user),
             "active": user.active,
-            "must_change_password": user.must_change_password,
+            "must_change_password": user.must_change_password and not is_external(user),
             "created_at": user.created_at,
         }
 
@@ -449,6 +464,7 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         return jsonify(
             user=user_json(user) if user else None,
             app_name=config.app_name,
+            external_login_name=external.name if external else None,
             source_url=config.source_url,
             card_token=signer.dumps(user.id) if user else None,
         )
@@ -474,11 +490,28 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         data = _body()
         username, password = _str(data, "username"), _str(data, "password")
         address = request.remote_addr or ""
-        if limiter.is_blocked(username, address):
+        candidate = accounts.user_by_name(username)
+        if limiter.is_blocked(username, address, external=is_external(candidate)):
             raise ApiError(
                 "Çok fazla hatalı deneme yapıldı. 10 dakika sonra yeniden deneyin.", 429
             )
-        user = accounts.check_login(username, password)
+        if external and candidate and is_external(candidate):
+            assert candidate.external_id is not None
+            try:
+                user = (
+                    candidate
+                    if external.verify(candidate.external_id, password)
+                    else None
+                )
+            except ExternalLoginError:
+                logger.exception("external login")
+                raise ApiError(
+                    f"{external.name} parolası şu anda denetlenemiyor."
+                    " Biraz sonra yeniden deneyin.",
+                    503,
+                ) from None
+        else:
+            user = accounts.check_login(username, password)
         if user is None:
             limiter.record_failure(username, address)
             raise ApiError("Kullanıcı adı veya parola hatalı.", 401, "bad_login")
@@ -498,6 +531,8 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
         # deliberately usable while must_change_password is set
         if g.user is None:
             raise ApiError("Oturum açmanız gerekiyor.", 401, "login_required")
+        if external and is_external(g.user):
+            raise ApiError(f"Parolanızı {external.name} üzerinden değiştirin.")
         data = _body()
         current, new = _str(data, "current"), _str(data, "new")
         address = request.remote_addr or ""
@@ -569,6 +604,8 @@ def create_app(config: Config) -> Flask:  # noqa: PLR0915
     def reset_password(user_id: int) -> Response:
         if user_id == g.user.id:
             raise ApiError("Kendi parolanızı hesap sayfasından değiştirin.")
+        if external and is_external(accounts.get_user(user_id)):
+            raise ApiError(f"Bu kişinin parolası {external.name} üzerinden değişir.")
         if not g.user.is_admin:
             # teachers can help their own students
             own = {s.id for c in staff_classes() for s in accounts.students(c.id)}

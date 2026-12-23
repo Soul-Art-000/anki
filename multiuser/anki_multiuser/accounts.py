@@ -91,6 +91,7 @@ class User:
     full_name: str
     role: str
     has_password: bool
+    external_id: str | None
     active: bool
     must_change_password: bool
     created_at: int
@@ -192,6 +193,7 @@ class Accounts:
             full_name=row["full_name"] or row["username"],
             role=row["role"],
             has_password=bool(row["password_hash"]),
+            external_id=row["external_id"],
             active=bool(row["active"]),
             must_change_password=bool(row["must_change_password"]),
             created_at=row["created_at"],
@@ -310,6 +312,26 @@ class Accounts:
         if row and password_ok and row["active"]:
             return self._user(row)
         return None
+
+    def user_by_name(self, username: str) -> User | None:
+        with self._db() as db:
+            row = db.execute(
+                "select * from users where username_key = ? and active",
+                (_username_key(username),),
+            ).fetchone()
+        return self._user(row) if row else None
+
+    def set_username(self, user_id: int, username: str) -> None:
+        if not USERNAME_RE.fullmatch(username):
+            raise AccountError("Geçersiz kullanıcı adı.")
+        try:
+            with self._db() as db:
+                db.execute(
+                    "update users set username = ?, username_key = ? where id = ?",
+                    (username, _username_key(username), user_id),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise AccountError(f"Bu kullanıcı adı zaten var: {username}") from exc
 
     # Classes
     ######################################################################
@@ -524,6 +546,8 @@ class LoginLimiter:
     WINDOW_SECS = 600
     MAX_PER_ACCOUNT = 8
     MAX_PER_ADDRESS = 60
+    # From all addresses together, for passwords that also open another system.
+    MAX_PER_EXTERNAL_ACCOUNT = 8
 
     def __init__(self) -> None:
         self._failures: defaultdict[tuple[str, ...], deque[float]] = defaultdict(deque)
@@ -535,7 +559,9 @@ class LoginLimiter:
             ((address,), self.MAX_PER_ADDRESS),
         ]
 
-    def is_blocked(self, username: str, address: str) -> bool:
+    def is_blocked(
+        self, username: str, address: str, *, external: bool = False
+    ) -> bool:
         cutoff = time.monotonic() - self.WINDOW_SECS
         with self._lock:
             for key in list(self._failures):
@@ -544,16 +570,21 @@ class LoginLimiter:
                     times.popleft()
                 if not times:
                     del self._failures[key]
+            limits = self._limits(username, address)
+            if external:
+                key = ("", _username_key(username))
+                limits.append((key, self.MAX_PER_EXTERNAL_ACCOUNT))
             return any(
-                len(self._failures.get(key, ())) >= limit
-                for key, limit in self._limits(username, address)
+                len(self._failures.get(key, ())) >= limit for key, limit in limits
             )
 
     def record_failure(self, username: str, address: str) -> None:
         with self._lock:
             for key, _limit in self._limits(username, address):
                 self._failures[key].append(time.monotonic())
+            self._failures[("", _username_key(username))].append(time.monotonic())
 
     def record_success(self, username: str, address: str) -> None:
         with self._lock:
-            self._failures.pop((address, _username_key(username)), None)
+            for place in (address, ""):
+                self._failures.pop((place, _username_key(username)), None)

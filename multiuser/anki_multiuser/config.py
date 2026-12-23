@@ -29,6 +29,11 @@ class Config:
     trusted_proxy: str | None = None
     app_name: str = "Anki Çok Kullanıcılı"
     source_url: str = "https://github.com/Soul-Art-000/anki/tree/feat/cok-kullanicili"
+    # Accounts whose external id has this prefix sign in with the password of the
+    # system that they came from; see external_login.py.
+    external_login_socket: str = ""
+    external_login_prefix: str = ""
+    external_login_name: str = ""
     max_upload_mb: int = 250
     max_media_mb: int = 20
     session_days: int = 14
@@ -46,6 +51,9 @@ class Config:
             trusted_proxy=env("ANKI_MU_TRUSTED_PROXY") or None,
             max_upload_mb=int(env("ANKI_MU_MAX_UPLOAD_MB", "250")),
         )
+        config.external_login_socket = env("ANKI_MU_EXTERNAL_LOGIN_SOCKET", "")
+        config.external_login_prefix = env("ANKI_MU_EXTERNAL_LOGIN_PREFIX", "")
+        config.external_login_name = env("ANKI_MU_EXTERNAL_LOGIN_NAME", "")
         config.app_name = env("ANKI_MU_APP_NAME", config.app_name)
         config.source_url = env("ANKI_MU_SOURCE_URL", config.source_url)
         return config

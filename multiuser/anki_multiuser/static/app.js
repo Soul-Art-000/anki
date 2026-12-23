@@ -198,6 +198,8 @@ function loginScreen() {
             input("password", "Parola", { type: "password", autocomplete: "current-password" }),
             errorLine(),
             h("button", { class: "primary" }, "Giriş yap"),
+            session.external_login_name
+                && h("p", {}, `Öğretmenler ${session.external_login_name} kullanıcı adı ve parolasıyla girer.`),
             h("p", { class: "muted" }, "Hesabınız yoksa yöneticinizden isteyin."),
         ),
     );
@@ -239,7 +241,9 @@ function accountScreen() {
     show(
         "Hesabım",
         h("p", {}, "Kullanıcı adınız: ", h("strong", {}, session.user.username)),
-        passwordForm(route),
+        session.user.external_login
+            ? h("p", {}, `${session.external_login_name} parolanızla giriyorsunuz. Değiştirmek için ${session.external_login_name} ayarlarını kullanın.`)
+            : passwordForm(route),
     );
 }
 
@@ -317,7 +321,9 @@ async function usersScreen(id) {
         const details = [
             user.username,
             user.classes.map((c) => classNames.get(c)).join(", "),
-            !user.has_password && "parolası yok",
+            user.external_login
+                ? `${session.external_login_name} parolasıyla girer`
+                : !user.has_password && "parolası yok",
         ].filter(Boolean);
         return h(
             "li",
@@ -342,7 +348,7 @@ async function usersScreen(id) {
                     }),
             }, "Düzenle"),
             !self && [
-                h("button", {
+                !user.external_login && h("button", {
                     onclick: () =>
                         formDialog(
                             `${user.full_name}: parola ${user.has_password ? "sıfırla" : "ver"}`,
