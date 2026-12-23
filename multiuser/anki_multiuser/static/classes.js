@@ -451,7 +451,7 @@ export async function classScreen(id, classId) {
                                 h(
                                     "div",
                                     { class: "muted" },
-                                    `${new Date(p.created_at * 1000).toLocaleDateString("tr-TR")}, ${p.uploaded_by}`,
+                                    [new Date(p.created_at * 1000).toLocaleDateString("tr-TR"), p.uploaded_by].filter(Boolean).join(", "),
                                 ),
                             ),
                             h("button", {

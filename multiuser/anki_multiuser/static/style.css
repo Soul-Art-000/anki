@@ -601,7 +601,12 @@ button.danger {
 
 @media (max-width: 420px) {
     .answers {
-        grid-template-columns: repeat(2, 1fr);
+        gap: 6px;
+    }
+
+    .answers button:not(.wide) {
+        padding-inline: 0;
+        font-size: 1.05rem;
     }
 }
 

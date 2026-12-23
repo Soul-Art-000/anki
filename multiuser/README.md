@@ -65,6 +65,27 @@ yeniden çalıştırılabilir: adlar ve sınıflar güncellenir, dosyadan çıka
 - Gün, sunucunun saat dilimine göre değişir.
 - Masaüstü ve telefon Anki uygulamalarıyla eşitleme yoktur. Deste `.apkg` ile taşınır.
 
+## Sunucuya kurmak
+
+`deploy/` klasöründe systemd servisi, gece yedeği ve örnek Caddy ayarı vardır. Servis
+ayrı bir kullanıcıyla ve yalnız kendi veri klasörüne yazabilecek biçimde çalışır.
+
+```sh
+# Mac'te: bağımlılık listesini çıkarın, bu klasörü sunucuda /opt/anki-multiuser/app içine kopyalayın
+uv export --frozen --no-dev --no-emit-project -o requirements.txt
+
+# Sunucuda, root olarak
+useradd --system --home /var/lib/anki-multiuser --shell /usr/sbin/nologin anki-multiuser
+python3 -m venv /opt/anki-multiuser/venv
+/opt/anki-multiuser/venv/bin/pip install --no-deps --require-hashes \
+    -r /opt/anki-multiuser/app/requirements.txt
+cp /opt/anki-multiuser/app/deploy/*.service /opt/anki-multiuser/app/deploy/*.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now anki-multiuser anki-multiuser-yedek.timer
+```
+
+Yedekler `/var/backups/anki-multiuser` altında 14 gün tutulur.
+
 ## Güvenlik
 
 - Kart içeriği JavaScript içerebilir. Bu yüzden ayrı kökenli, ağa çıkamayan bir çerçevede

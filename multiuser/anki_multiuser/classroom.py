@@ -58,7 +58,7 @@ class Classroom:
     ######################################################################
 
     def add_package(
-        self, path: str, title: str, class_ids: Iterable[int], uploaded_by: int
+        self, path: str, title: str, class_ids: Iterable[int], uploaded_by: int | None
     ) -> int:
         """Checks an .apkg file, and hands it out to the classes.
 

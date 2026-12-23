@@ -1,0 +1,38 @@
+[Unit]
+Description=Anki Çok Kullanıcılı
+After=network.target
+
+[Service]
+User=anki-multiuser
+Group=anki-multiuser
+WorkingDirectory=/opt/anki-multiuser/app
+ExecStart=/opt/anki-multiuser/venv/bin/python -m anki_multiuser serve
+Environment=ANKI_MU_DATA=/var/lib/anki-multiuser
+Environment=ANKI_MU_HOST=127.0.0.1
+Environment=ANKI_MU_PORT=8094
+Environment=ANKI_MU_SECURE_COOKIES=1
+Environment=ANKI_MU_TRUSTED_PROXY=127.0.0.1
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=anki-multiuser
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+# koleksiyonların kapanması için
+TimeoutStopSec=60
+MemoryMax=1500M
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

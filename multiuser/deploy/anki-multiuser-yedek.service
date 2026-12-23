@@ -1,0 +1,6 @@
+[Unit]
+Description=Anki Çok Kullanıcılı yedeği
+
+[Service]
+Type=oneshot
+ExecStart=/opt/anki-multiuser/app/deploy/yedekle.sh

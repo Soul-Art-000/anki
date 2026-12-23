@@ -394,7 +394,7 @@ class Accounts:
         file_name: str,
         card_count: int,
         guids: list[str],
-        uploaded_by: int,
+        uploaded_by: int | None,
     ) -> int:
         with self._db() as db:
             cur = db.execute(
