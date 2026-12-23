@@ -1,0 +1,39 @@
+[project]
+name = "anki-multiuser"
+version = "0.1.0"
+description = "Anki için çok kullanıcılı web sunucusu"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "AGPL-3.0-or-later"
+dependencies = [
+  # The engine and the prebuilt web assets must come from the same Anki release.
+  "anki==26.11",
+  "aqt==26.11",
+  "flask>=3.0",
+  "waitress>=3.0",
+]
+
+[project.scripts]
+anki-multiuser = "anki_multiuser.__main__:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff", "mypy"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["anki_multiuser"]
+
+[tool.uv]
+# aqt is only used for its bundled JS/CSS; the desktop GUI libraries are not needed.
+override-dependencies = [
+  "pyqt6; sys_platform == 'never'",
+  "pyqt6-webengine; sys_platform == 'never'",
+  "anki-mac-helper; sys_platform == 'never'",
+  "pywin32; sys_platform == 'never'",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

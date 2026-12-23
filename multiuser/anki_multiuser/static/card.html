@@ -1,0 +1,28 @@
+<!doctype html>
+<!--
+Copyright: Anki Software, LLC and contributors
+License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+-->
+<html lang="tr">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="color-scheme" content="light" />
+        <title>Kart</title>
+        <link rel="stylesheet" href="/_anki/css/webview.css" />
+        <link rel="stylesheet" href="/_anki/css/reviewer.css" />
+        <link rel="stylesheet" href="/static/card.css" />
+        <script src="/_anki/js/vendor/jquery.min.js"></script>
+        <script src="/static/card.js"></script>
+    </head>
+    <body>
+        <div id="_mark" hidden></div>
+        <div id="_flag" hidden></div>
+        <div id="qa" dir="auto"></div>
+        <div id="av"></div>
+        <script src="/_anki/js/reviewer.js"></script>
+        <script>
+            cardFrameReady();
+        </script>
+    </body>
+</html>
